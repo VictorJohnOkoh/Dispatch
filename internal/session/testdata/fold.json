@@ -243,6 +243,18 @@
         {"kind": "PromptSubmitted", "payload": {"text": "remember"}, "seq": 6, "session": "s-7f3a2c", "at": 1756412090000000}
       ],
       "state": "Working"
+    },
+    {
+      "name": "a new Run clears the old Hub gap",
+      "events": [
+        {"kind": "SessionStarted", "payload": {}, "seq": 1, "session": "s-7f3a2c", "at": 1756412090000000},
+        {"kind": "HubDetached", "payload": {}, "seq": 2, "session": "s-7f3a2c", "at": 1756412090000000},
+        {"kind": "SessionEnded", "payload": {"reason": "stopped"}, "seq": 3, "session": "s-7f3a2c", "at": 1756412090000000},
+        {"kind": "HubAttached", "payload": {}, "seq": 4, "session": "s-7f3a2c", "at": 1756412090000000},
+        {"kind": "SessionStarted", "payload": {}, "seq": 5, "session": "s-7f3a2c", "at": 1756412090000000}
+      ],
+      "state": "Starting",
+      "detached": false
     }
   ]
 }

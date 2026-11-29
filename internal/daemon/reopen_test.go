@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -132,6 +133,7 @@ func TestReopenKeepsHarnessModelDirectoryPolicyAndReference(t *testing.T) {
 
 func TestFailedReopenWritesErrorThenClosed(t *testing.T) {
 	h := newHost(t)
+	h.attach()
 	id := h.idle(t)
 	h.command(t, id, "stop", "")
 	h.harnesses = nil
@@ -178,4 +180,71 @@ func TestConcurrentReopenStartsOneRun(t *testing.T) {
 		t.Errorf("got %d Model loads, want one start and one reopen", got)
 	}
 	h.command(t, id, "stop", "")
+}
+
+func TestReopenRecordsOnlyTheCurrentHubGap(t *testing.T) {
+	for _, attached := range []bool{true, false} {
+		t.Run(fmt.Sprint(attached), func(t *testing.T) {
+			h := newHost(t)
+			h.attach()
+			id := h.idle(t)
+			h.detach()
+			h.command(t, id, "stop", "")
+			if attached {
+				h.attach()
+			}
+			before := h.events.Cursor()
+			w := h.post(t, "/v1/sessions/"+string(id)+"/prompts", promptBody)
+			if w.Code != protocol.StatusAccepted {
+				t.Fatalf("reopen: %d: %s", w.Code, w.Body.String())
+			}
+			if attached {
+				h.detach()
+			}
+			h.attach()
+			events, err := h.events.SessionEvents(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var gaps []event.Kind
+			for _, e := range events {
+				if e.Seq > uint64(before) && (e.Kind == event.KindHubDetached || e.Kind == event.KindHubAttached) {
+					gaps = append(gaps, e.Kind)
+				}
+			}
+			want := []event.Kind{event.KindHubDetached, event.KindHubAttached}
+			if !slices.Equal(gaps, want) {
+				t.Fatalf("Hub Events = %v, want %v", gaps, want)
+			}
+			h.command(t, id, "stop", "")
+		})
+	}
+}
+
+func TestFailedReopenRefusalCarriesTheCause(t *testing.T) {
+	for _, cause := range []string{"Harness", "Vendor", "Model load"} {
+		t.Run(cause, func(t *testing.T) {
+			h := newHost(t)
+			id := h.idle(t)
+			h.command(t, id, "stop", "")
+			detail := ""
+			switch cause {
+			case "Harness":
+				h.harnesses = nil
+				detail = "this Host serves no Harness named"
+			case "Vendor":
+				h.vendors = newVendors(nil, h.log)
+				detail = "the Session's Vendor is no longer configured"
+			case "Model load":
+				h.vendor.loadErr = errNoModel
+				detail = "would not load: " + errNoModel.Error()
+			}
+			w := h.post(t, "/v1/sessions/"+string(id)+"/prompts", promptBody)
+			no := h.refusal(t, w, protocol.StatusConflict)
+			if no.Reason != protocol.ReasonState || !strings.Contains(no.Detail, detail) {
+				t.Fatalf("refusal = %+v, want cause %q", no, detail)
+			}
+			h.waitState(t, id, "Closed")
+		})
+	}
 }
