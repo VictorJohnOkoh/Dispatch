@@ -50,32 +50,55 @@ func (d *Daemon) reopen(w http.ResponseWriter, r *http.Request) bool {
 	ctx, cancel := context.WithCancel(d.base)
 	s.cancel = cancel
 	s.sink = &sink{d: d, s: s}
+	d.attaching.Lock()
 	if _, err := d.write(s, event.KindSessionStarted, first); err != nil {
+		d.attaching.Unlock()
 		cancel()
 		d.starting.Unlock()
 		logRefused(w)
 		return false
 	}
 	d.sessions.add(s)
+	// A Prompt can arrive without an Event stream, including during a Hub gap.
+	if d.readers == 0 {
+		if _, err := d.write(s, event.KindHubDetached, &event.NoPayload{}); err != nil {
+			d.sessions.remove(s)
+			d.attaching.Unlock()
+			d.starting.Unlock()
+			logRefused(w)
+			return false
+		}
+	}
+	d.attaching.Unlock()
 	d.starting.Unlock()
 	d.commanding.Unlock()
 	var run harness.Run
+	var detail string
 	switch {
 	case containmentErr != nil:
-		d.endFailed(s, event.ErrHarnessFailed, containmentErr.Error())
+		detail = containmentErr.Error()
+		d.endFailed(s, event.ErrHarnessFailed, detail)
 	case h == nil:
-		d.endFailed(s, event.ErrHarnessFailed, fmt.Sprintf("this Host serves no Harness named %q", s.harness))
+		detail = fmt.Sprintf("this Host serves no Harness named %q", s.harness)
+		d.endFailed(s, event.ErrHarnessFailed, detail)
 	case vendor == nil:
-		d.endFailed(s, event.ErrVendor, "the Session's Vendor is no longer configured")
+		detail = "the Session's Vendor is no longer configured"
+		d.endFailed(s, event.ErrVendor, detail)
 	case s.harness != "passthrough" && s.reference == "":
-		d.endFailed(s, event.ErrHarnessFailed, "the Harness history reference is missing")
+		detail = "the Harness history reference is missing"
+		d.endFailed(s, event.ErrHarnessFailed, detail)
 	default:
-		run = d.launchRun(ctx, s, h, vendor)
+		run, err = d.launchRun(ctx, s, h, vendor)
+		if err != nil {
+			detail = err.Error()
+		}
 	}
 	d.commanding.Lock()
-	if run != nil {
-		d.ready(s, run)
+	if run == nil {
+		refuse(w, protocol.StatusConflict, protocol.Refusal{Reason: protocol.ReasonState, Detail: detail})
+		return false
 	}
+	d.ready(s, run)
 	return true
 }
 

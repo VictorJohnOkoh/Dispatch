@@ -99,6 +99,7 @@ type Daemon struct {
 	// readers is how many Event streams are open now, and attaching guards it and
 	// the HubDetached or HubAttached a change to it writes. The Daemon cannot see
 	// the Hub, only its streams, so the Hub is detached when this falls to zero.
+	// A reopen acquires attaching while it holds commanding.
 	readers   int
 	attaching sync.Mutex
 

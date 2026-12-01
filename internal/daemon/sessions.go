@@ -171,7 +171,7 @@ func (d *Daemon) startSession(w http.ResponseWriter, r *http.Request) {
 // that costs twenty seconds. release() is the other half: the Session's life ends
 // somewhere, and the Model has to come back with it.
 func (d *Daemon) launch(ctx context.Context, s *Session, h *Harness, vendor vendors.Adapter) {
-	run := d.launchRun(ctx, s, h, vendor)
+	run, _ := d.launchRun(ctx, s, h, vendor)
 	if run == nil {
 		return
 	}
@@ -180,10 +180,11 @@ func (d *Daemon) launch(ctx context.Context, s *Session, h *Harness, vendor vend
 	d.ready(s, run)
 }
 
-func (d *Daemon) launchRun(ctx context.Context, s *Session, h *Harness, vendor vendors.Adapter) harness.Run {
+func (d *Daemon) launchRun(ctx context.Context, s *Session, h *Harness, vendor vendors.Adapter) (harness.Run, error) {
 	if err := vendor.Load(ctx, s.model); err != nil {
-		d.endFailed(s, event.ErrVendor, fmt.Sprintf("the Model %s would not load: %v", s.model, err))
-		return nil
+		err = fmt.Errorf("the Model %s would not load: %w", s.model, err)
+		d.endFailed(s, event.ErrVendor, err.Error())
+		return nil, err
 	}
 
 	run, err := h.Adapter.Start(ctx, harness.SessionSpec{
@@ -199,9 +200,9 @@ func (d *Daemon) launchRun(ctx context.Context, s *Session, h *Harness, vendor v
 	}, s.sink)
 	if err != nil {
 		d.endFailed(s, event.ErrHarnessFailed, err.Error())
-		return nil
+		return nil, err
 	}
-	return run
+	return run, nil
 }
 
 func (d *Daemon) ready(s *Session, run harness.Run) {

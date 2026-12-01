@@ -119,10 +119,11 @@ func TestSessionEndedBeatsAnOpenQuestion(t *testing.T) {
 func TestFoldAgainstTheSharedFixture(t *testing.T) {
 	var fixture struct {
 		Cases []struct {
-			Name   string          `json:"name"`
-			Events []event.Event   `json:"events"`
-			State  State           `json:"state"`
-			Reason event.EndReason `json:"reason"`
+			Name     string          `json:"name"`
+			Events   []event.Event   `json:"events"`
+			State    State           `json:"state"`
+			Reason   event.EndReason `json:"reason"`
+			Detached *bool           `json:"detached"`
 		} `json:"cases"`
 	}
 
@@ -139,7 +140,11 @@ func TestFoldAgainstTheSharedFixture(t *testing.T) {
 
 	for _, c := range fixture.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			state, reason := Fold(c.Events)
+			view := inspect(c.Events)
+			state, reason := view.State()
+			if c.Detached != nil && view.HubDetached() != *c.Detached {
+				t.Errorf("HubDetached = %v, want %v", view.HubDetached(), *c.Detached)
+			}
 			if state != c.State || reason != c.Reason {
 				t.Errorf("got %s{%s}, want %s{%s}", state, reason, c.State, c.Reason)
 			}

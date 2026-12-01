@@ -32,6 +32,7 @@ func (v *View) Apply(e event.Event) {
 	switch e.Kind {
 	case event.KindSessionStarted:
 		v.ready, v.prompting, v.ended = false, false, false
+		v.detached = false
 		v.reason = ""
 		v.held, v.calls = nil, nil
 	case event.KindHubDetached:
